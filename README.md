@@ -1,97 +1,126 @@
-<div style="display: flex; align-items: center; gap: 2px;">
-  <h1 style="margin: 0; font-size: 14px;">Hierarchical Reinforcement Learning with Augmented Step-Level Transitions for LLM Agents</h1>
+<div align="center">
+
+# Hierarchical Reinforcement Learning with Augmented Step-Level Transitions for LLM Agents
+
+<p>
+  <a href="https://aclanthology.org/2026.acl-long.318/"><img src="https://img.shields.io/badge/ACL%202026-Main%20Conference-4c78a8.svg" alt="ACL 2026"></a>
+  <a href="https://arxiv.org/abs/2604.05808"><img src="https://img.shields.io/badge/arXiv-2604.05808-b31b1b.svg?logo=arxiv" alt="arXiv"></a>
+  <a href="https://github.com/TonyStark042/STEP-HRL/stargazers"><img src="https://img.shields.io/github/stars/TonyStark042/STEP-HRL?style=social" alt="GitHub stars"></a>
+</p>
+
+Shuai Zhen<sup>1</sup>, Yanhua Yu<sup>1,*</sup>, Ruopei Guo<sup>2</sup>, Nan Cheng<sup>2</sup>, Yang Deng<sup>3</sup>
+
+<sup>1</sup>Beijing University of Posts and Telecommunications<br>
+<sup>2</sup>China Mobile Group Design Institute Co., Ltd<br>
+<sup>3</sup>Singapore Management University
+
+<sup>*</sup>Corresponding author: [yuyanhua@bupt.edu.cn](mailto:yuyanhua@bupt.edu.cn)
+
 </div>
-
-<!-- <p align="center">
-  <a href="https://arxiv.org/abs/2505.19761"><img src="https://img.shields.io/badge/ArXiv-2505.19761-b31b1b.svg?logo=arXiv" alt="arXiv"></a>
-  <a href="https://github.com/NJU-RL/GLIDER/stargazers"><img src="https://img.shields.io/github/stars/NJU-RL/GLIDER" alt="GitHub stars"></a>
-</p> -->
-
-Shuai Zhen<sup>1</sup>, Yanhua Yu<sup>1<sup>[✉]()</sup></sup>, Ruopei Guo<sup>2</sup>, Nan Cheng<sup>2</sup>, Yang Deng<sup>3</sup>, 
-
-<sup>1</sup>Beijing University of Posts and Telecommunications  <sup>2</sup>China Mobile Group Design Institute <sup>3</sup>Singapore Management University
-
 
 ## Overview
 
-![STEP-HRL](./fig/overview.png)
+This repository contains the official implementation of **STEP-HRL**, whose core idea is to replace full-history conditioning with augmented step-level decision making:
 
-**(a) The pipeline of STEP-HRL**: Local progress policy is responsible for producing a compact summary of local interaction history within each subtask. 
-Specifically, the local progress policy $\pi^p_\theta$ depends on previous progress $p^k_{t-1}$, current subtask $g_k$, executed action $a^k_{t-1}$ and the resulting observation $o^k_t$ to the generate updated local progress $p^k_t$.
-The low-level policy $\pi^l_\theta$ combines $p^k_t$ with observation $o^k_t$ and subtask $g_k$ to generate primitive actions. 
-When current subtask $g_k$ terminates, its final local progress $\hat{p}_k$ is forwarded to the high-level policy $\pi^h_\theta$. Conditioned on the task instruction $c_i$, completed subtasks $G_k$, final local progress $\hat{p}_k$ and the initial observation $o^{k+1}_0$ of next subtask, $\pi^h_\theta$ generates the subsequent subtask. \
-**(b) The structure of our model**: Three different policies share the same parameters, but equipped with different critic network respectively for offline RL training.
-  
+$$
+\underbrace{a_t \sim \pi_\theta(\cdot \mid \mathcal{H}_t)}_{\text{growing full history}}
+\quad \Longrightarrow \quad
+\underbrace{a_t^k \sim \pi_\theta^l(\cdot \mid g_k, p_t^k, o_t^k)}_{\text{compact step-level state}}.
+$$
 
-## Prerequisites ⚙️
+Here, $`\mathcal{H}_t=(c,o_0,a_0,o_1,\ldots,a_{t-1},o_t)`$ grows throughout the trajectory, whereas $g_k$, $p_t^k$, and $o_t^k$ represent the current subtask, compact local progress, and current observation. Completed subtasks capture global progress, while $p_t^k$ retains only subtask-relevant history. STEP-HRL therefore preserves long-horizon progress without repeatedly processing the full trajectory, reducing context length and token cost.
 
-### Virtual Environment
-```shell
+![Overview of STEP-HRL](./fig/overview.png)
+
+The framework has three jointly trained components:
+
+- **High-level policy:** uses completed subtasks and the final local progress of the previous subtask to generate the next subtask.
+- **Low-level policy:** combines the current observation, subtask, and local progress to generate primitive actions.
+- **Local progress policy:** iteratively summarizes subtask-relevant information from the previous progress, executed action, and resulting observation.
+
+### Augmented Step-Level Transitions
+
+An **augmented step-level transition** enriches each ordinary transition with local progress — $`(o_t^k,p_t^k,a_t^k,\hat{r}_t^k,o_{t+1}^k,p_{t+1}^k)`$.
+
+## Installation
+
+### Environment
+
+```bash
 conda create -n step-hrl python=3.10 -y
 conda activate step-hrl
 pip install -r requirements.txt
 ```
 
-### Benchmark Setup
-STEP-HRL is evaluated on two benchmarks: [**ScienceWorld**](https://github.com/allenai/ScienceWorld) and [**AlfWorld**](https://github.com/alfworld/alfworld). Please follow the official installation instructions for each environment.
+### Benchmarks
 
+STEP-HRL is evaluated on [ScienceWorld](https://github.com/allenai/ScienceWorld) and [ALFWorld](https://github.com/alfworld/alfworld). Follow the official installation instructions for each benchmark before running the experiments.
 
-## Experiments  🔬
+## Dataset Preparation
 
-### Dataset Preperation
-The processed dataset can be downloaded from [**Google Drive**](https://drive.google.com/drive/folders/1vVRqWpG5Us4mzWY41Rk8YUerbgLF236P?usp=drive_link), then place it in the root directory, e.g. `./dataset/alfworld` and `./dataset/scienceworld`. Then run following command to get training data.
-```
+Download the processed datasets from [Google Drive](https://drive.google.com/drive/folders/1vVRqWpG5Us4mzWY41Rk8YUerbgLF236P?usp=drive_link) and place them under `./dataset/alfworld` and `./dataset/scienceworld`. Then convert them into the training format:
+
+```bash
 python env/scienceworld/convert_data_memory.py --half -1
 python env/alfworld/convert_data_memory.py --half -1
 ```
 
-### Behavioral Cloning
+## Training
 
-Run BC training with the following script with corresponding config in ```./config/step_bc.yaml```:
+### 1. Behavior Cloning
 
-```shell
+Configure the experiment in [`config/step_bc.yaml`](./config/step_bc.yaml), then run:
+
+```bash
 deepspeed --num_gpus 8 train_bc.py
 ```
 
-### Reinforcement Learning
-> *For AlfWorld, the improvement is very limited since the tasks are relatively simple. Behavior cloning (BC) alone can already achieve scores around 97.
+### 2. Offline Reinforcement Learning
 
-Run BC training with the following script with corresponding config in ```./config/step_collection.yaml```:
-```shell
+First, configure data collection in [`config/step_collection.yaml`](./config/step_collection.yaml) and collect step-level transitions:
+
+```bash
 deepspeed --num_gpus 8 step_data_collection.py
 ```
-Then find corresponding file in `dataset/scienceworld/collect_data` and perform:
-```
+
+For ScienceWorld, locate the collected file under `dataset/scienceworld/collect_data` and convert it with:
+
+```bash
 python env/scienceworld/convert_data_memory.py --half -1 -f <file_path>
 ```
 
-Then run ORL training with the following script with corresponding config in ```./config/step_rl.yaml```:
+Then configure offline RL in [`config/step_rl.yaml`](./config/step_rl.yaml) and run:
 
-```shell
+```bash
 deepspeed --num_gpus 8 train_rl.py
 ```
 
-### Evaluation 
+> **Note:** ALFWorld tasks are comparatively simple, and behavior cloning alone can already achieve scores around 97. The additional improvement from offline RL is therefore expected to be modest on this benchmark.
 
-Set evaluation setting in ```./config/eval_step.yaml``` , then run:
+## Evaluation
 
-```shell
+Configure the evaluation settings in [`config/eval_step.yaml`](./config/eval_step.yaml), then run:
+
+```bash
 deepspeed --num_gpus 8 eval_step.py
 ```
 
+## Acknowledgements
 
-<!-- ## Citation 📚
+This repository builds upon [GLIDER](https://github.com/NJU-RL/GLIDER). We thank its authors for their excellent work and for releasing their code.
 
-If you find our paper useful, please consider to star this repository and cite it:
-```tex
-@inproceedings{hu2024divide,
-      title={Divide and Conquer: Grounding LLMs as Efficient Decision-Making Agents via Offline Hierarchical Reinforcement Learning},     
-      author={Zican Hu and Wei Liu and  Xiaoye Qu and Xiangyu Yue and  Chuniln Chen and Zhi Wang and Yu Cheng},
-      year={2025},
-      booktitle={Proceedings of the 42st International Conference on Machine Learning}
+## Citation
+
+If you find STEP-HRL useful in your research, please consider starring this repository and citing our ACL 2026 paper:
+
+```bibtex
+@inproceedings{zhen-etal-2026-hierarchical,
+  title     = {Hierarchical Reinforcement Learning with Augmented Step-Level Transitions for {LLM} Agents},
+  author    = {Shuai Zhen and Yanhua Yu and Ruopei Guo and Nan Cheng and Yang Deng},
+  booktitle = {Proceedings of the 64th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)},
+  year      = {2026},
+  pages     = {7035--7053},
+  doi       = {10.18653/v1/2026.acl-long.318},
+  url       = {https://aclanthology.org/2026.acl-long.318/}
 }
-``` -->
-
-## Acknowledgements 
-This repository builds upon the implementation of [GLIDER](https://github.com/NJU-RL/GLIDER).
-We thank the authors for their excellent work and releasing their code.
+```
