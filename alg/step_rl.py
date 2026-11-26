@@ -168,19 +168,35 @@ class RLstep(BC):
             # actor_loss = self._cal_loss(batch_tokens)
         else:
             action_log_probs, action_masks = self.engine.get_log_prob(batch_tokens)
-            valid_action_log_probs = self.extract_valid_action_probs(action_log_probs, action_masks, max(batch_tokens['action_end_mask'].sum(dim=1)))
+            # Eq. (10): log pi(u | s) is the sum of token log-probabilities.
+            sequence_log_probs = (
+                action_log_probs.float() * action_masks.float()
+            ).sum(dim=-1)
+
             if self.args['use_adv']:
                 # Advantage: Q(s,a)-V(s)
                 with torch.no_grad():
-                    adv = q_sa - vs
-                    beta = self.args.get("awr_beta", 1.0)
-                    w = torch.exp(adv / beta)
-                    w = torch.clamp(w, max=self.args.get("awr_w_clip", 20.0))
-                    w = w / (w.mean() + 1e-8)
-                    
-                actor_loss = -torch.mean(adv * valid_action_log_probs)
+                    adv = (q_sa - vs).detach().float()
+                    beta = float(self.args.get("awr_beta", 0.95))
+                    if beta <= 0:
+                        raise ValueError(f"awr_beta must be positive, got {beta}")
+
+                    # Eq. (13): exp(A(s, u) / beta).
+                    awr_weight = torch.exp(adv / beta)
+                    awr_weight = torch.clamp(
+                        awr_weight,
+                        max=float(self.args.get("awr_w_clip", 20.0)),
+                    )
+
+                if awr_weight.shape != sequence_log_probs.shape:
+                    raise RuntimeError(
+                        f"AWR shape mismatch: weight={awr_weight.shape}, "
+                        f"log_prob={sequence_log_probs.shape}"
+                    )
+
+                actor_loss = -(awr_weight * sequence_log_probs).mean()
             else:
-                actor_loss = -torch.mean(q_sa.detach()*valid_action_log_probs) # target_qsa
+                actor_loss = -(q_sa.detach().float() * sequence_log_probs).mean()
             self.engine.backward(actor_loss)
             actor_loss = actor_loss.item()
             # self.engine.step()

@@ -23,3 +23,5 @@ tau: 0.2
 weight_tau: 0.95
 mode: rl
 use_adv: true
+awr_beta: 0.95
+awr_w_clip: 20.0  # implementation stabilization; not specified in the paper
